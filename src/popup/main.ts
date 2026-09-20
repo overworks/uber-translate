@@ -37,6 +37,41 @@ async function init() {
 }
 void init()
 
+const hideSelection = $<HTMLInputElement>('hideSelection')
+const siteStatus = $('siteStatus')
+let siteTabId: number | undefined
+async function initSiteSettings() {
+  try {
+    const [tab] = await chrome.tabs.query({ active: true, currentWindow: true })
+    if (tab?.id == null) return
+    const site = await chrome.tabs.sendMessage(tab.id, { type: 'site:get' } satisfies PageMessage)
+    if (!site?.host || site.error) throw new Error('사이트 정보를 가져올 수 없습니다.')
+    siteTabId = tab.id
+    hideSelection.checked = site.hidden
+    hideSelection.disabled = false
+    siteStatus.textContent = site.host
+  } catch {
+    siteStatus.textContent = '이 페이지에서는 사이트 설정을 사용할 수 없습니다.'
+  }
+}
+void initSiteSettings()
+hideSelection.addEventListener('change', async () => {
+  if (siteTabId == null) return
+  hideSelection.disabled = true
+  try {
+    const response = await chrome.tabs.sendMessage(siteTabId, {
+      type: 'site:selection', hidden: hideSelection.checked,
+    } satisfies PageMessage)
+    if (!response?.ok) throw new Error('저장 실패')
+    siteStatus.textContent = '사이트 설정을 저장했습니다.'
+  } catch {
+    hideSelection.checked = !hideSelection.checked
+    siteStatus.textContent = '저장하지 못했습니다. 페이지를 새로고침한 뒤 다시 시도하세요.'
+  } finally {
+    hideSelection.disabled = false
+  }
+})
+
 // 대상 언어 변경 시 기본값으로 저장
 targetSel.addEventListener('change', async () => {
   const settings = await getSettings()

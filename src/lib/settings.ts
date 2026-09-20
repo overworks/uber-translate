@@ -30,6 +30,8 @@ export interface Settings {
   activeProvider: ProviderId
   /** 대상 언어 (BCP-47) */
   targetLang: string
+  /** 입력창 작성 번역의 대상 언어 */
+  writingTargetLang: string
   /** 출발 언어. 'auto' = 자동 감지 */
   sourceLang: string
   google: GoogleConfig
@@ -41,6 +43,7 @@ export interface Settings {
 export const DEFAULT_SETTINGS: Settings = {
   activeProvider: 'builtin',
   targetLang: 'ko',
+  writingTargetLang: 'en',
   sourceLang: 'auto',
   google: { apiKey: '' },
   deepl: { apiKey: '' },

@@ -3,6 +3,7 @@ import { LANGUAGES, SOURCE_LANGUAGES } from '../lib/languages'
 import { translate } from '../lib/translate-client'
 import { getProvider, PROVIDER_LABELS } from '../providers'
 import { googleBadge, deeplBadge, GOOGLE_DISCLAIMER } from '../lib/attribution'
+import { getHiddenSelectionSites, saveHiddenSelectionSites } from '../lib/site-settings'
 
 const $ = <T extends HTMLElement>(id: string) => document.getElementById(id) as T
 
@@ -25,6 +26,7 @@ function fillLangSelect(sel: HTMLSelectElement, list: { code: string; label: str
 }
 fillLangSelect(sourceLang, SOURCE_LANGUAGES)
 fillLangSelect(targetLang, LANGUAGES)
+fillLangSelect($<HTMLSelectElement>('writingTargetLang'), LANGUAGES)
 
 /** provider 선택에 따라 관련 설정 섹션만 표시 */
 function updateVisibility() {
@@ -43,6 +45,8 @@ async function load() {
   provider.value = s.activeProvider
   sourceLang.value = s.sourceLang
   targetLang.value = s.targetLang
+  $<HTMLSelectElement>('writingTargetLang').value = s.writingTargetLang
+  $<HTMLTextAreaElement>('hiddenSelectionSites').value = (await getHiddenSelectionSites()).join('\n')
   ;($('google-apiKey') as HTMLInputElement).value = s.google.apiKey
   ;($('deepl-apiKey') as HTMLInputElement).value = s.deepl.apiKey
   ;($('libretranslate-baseUrl') as HTMLInputElement).value = s.libretranslate.baseUrl
@@ -74,6 +78,7 @@ async function collectSettings(): Promise<Settings> {
     activeProvider: provider.value as ProviderId,
     sourceLang: sourceLang.value,
     targetLang: targetLang.value,
+    writingTargetLang: $<HTMLSelectElement>('writingTargetLang').value,
     google: { apiKey: ($('google-apiKey') as HTMLInputElement).value.trim() },
     deepl: { apiKey: ($('deepl-apiKey') as HTMLInputElement).value.trim() },
     libretranslate: {
@@ -102,6 +107,7 @@ async function persist(next: Settings): Promise<void> {
 
 $<HTMLButtonElement>('save').addEventListener('click', async () => {
   await persist(await collectSettings())
+  await saveHiddenSelectionSites($<HTMLTextAreaElement>('hiddenSelectionSites').value.split(/\s+/))
   const status = $('status')
   status.textContent = '저장되었습니다 ✓'
   setTimeout(() => (status.textContent = ''), 2000)

@@ -2,9 +2,11 @@ import { translate } from '../lib/translate-client'
 import { getSettings, onSettingsChanged, type ProviderId } from '../lib/settings'
 import { addHistory } from '../lib/history'
 import { attributionBadge } from '../lib/attribution'
+import { getHiddenSelectionSites, onHiddenSelectionSitesChanged } from '../lib/site-settings'
 
 // 플로팅 트리거 버튼/배지를 provider에 맞게 그리기 위해 활성 provider를 캐시.
 let activeProvider: ProviderId = 'builtin'
+let selectionHidden = true
 
 const HOST_ID = 'uber-translate-root'
 
@@ -31,6 +33,7 @@ function ensureUi(): Ui {
     :host { all: initial; }
     .ut-btn {
       position: absolute; display: none; align-items: center; gap: 5px; cursor: pointer;
+      width: max-content; white-space: nowrap;
       background: linear-gradient(135deg, #6d6dff 0%, #5b5bd6 60%, #7c4dff 100%);
       color: #fff; border: none; border-radius: 8px;
       padding: 6px 11px; font: 600 12px/1.2 system-ui, -apple-system, sans-serif;
@@ -38,7 +41,7 @@ function ensureUi(): Ui {
     }
     .ut-btn:hover { transform: translateY(-1px); box-shadow: 0 6px 18px rgba(91,91,214,.55); }
     .ut-btn:active { transform: translateY(0); }
-    .ut-btn svg { width: 13px; height: 13px; }
+    .ut-btn svg { width: 13px; height: 13px; flex: none; }
     .ut-attrib {
       position: absolute; display: none; background: #191b22;
       padding: 5px 8px; border-radius: 7px; box-shadow: 0 2px 8px rgba(0,0,0,.3);
@@ -46,7 +49,8 @@ function ensureUi(): Ui {
     }
     .ut-tip {
       position: absolute; display: none; box-sizing: border-box;
-      min-width: 220px; max-width: min(520px, calc(100vw - 24px));
+      width: max-content;
+      min-width: min(220px, calc(100vw - 24px)); max-width: min(520px, calc(100vw - 24px));
       background: #191b22; color: #e9eaee; border: 1px solid rgba(255,255,255,.08);
       border-radius: 12px; padding: 12px 14px;
       font: 400 13px/1.55 system-ui, -apple-system, sans-serif;
@@ -115,6 +119,9 @@ function showButton(rect: DOMRect) {
   button.style.left = `${x}px`
   button.style.top = `${bottom + 6}px`
   button.style.display = 'inline-flex'
+  const minLeft = window.scrollX + 8
+  const maxLeft = window.scrollX + document.documentElement.clientWidth - button.offsetWidth - 8
+  button.style.left = `${Math.max(minLeft, Math.min(x, maxLeft))}px`
   // Google/DeepL일 때만 트리거 옆에 어트리뷰션 배지 노출
   const badge = attributionBadge(activeProvider, 'white')
   if (badge) {
@@ -233,6 +240,12 @@ function positionTooltip(rect: DOMRect | null) {
 
 /** 선택 영역 감지 → 번역 버튼 노출 */
 export function initSelection(): void {
+  const updateSites = (sites: string[]) => {
+    selectionHidden = sites.includes(location.hostname)
+    if (selectionHidden) hideButton()
+  }
+  void getHiddenSelectionSites().then(updateSites)
+  onHiddenSelectionSitesChanged(updateSites)
   // 트리거 버튼 어트리뷰션 판단용 provider 캐시 (변경 시 갱신)
   void getSettings().then((s) => (activeProvider = s.activeProvider))
   onSettingsChanged((s) => (activeProvider = s.activeProvider))
@@ -240,7 +253,15 @@ export function initSelection(): void {
   document.addEventListener('mouseup', (e) => {
     // 우리 UI 내부 클릭은 무시
     if (ui && e.composedPath().includes(ui.root)) return
+    if (e.composedPath().some((node) => node instanceof HTMLElement && node.id === 'uber-translate-writing')) return
     setTimeout(() => {
+      if (selectionHidden) return
+      const target = e.target
+      if (target instanceof HTMLElement &&
+          (target.closest('input, textarea') || target.isContentEditable)) {
+        hideButton()
+        return
+      }
       const sel = window.getSelection()
       const text = sel?.toString().trim() ?? ''
       if (!text || !sel || sel.rangeCount === 0) {
