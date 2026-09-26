@@ -1,5 +1,5 @@
 import { translate } from '../lib/translate-client'
-import { getSettings, onSettingsChanged, type ProviderId } from '../lib/settings'
+import { DEFAULT_SETTINGS, getSettings, onSettingsChanged, type ProviderId } from '../lib/settings'
 import { addHistory } from '../lib/history'
 import { attributionBadge } from '../lib/attribution'
 import { getHiddenSelectionSites, onHiddenSelectionSitesChanged } from '../lib/site-settings'
@@ -7,6 +7,7 @@ import { getHiddenSelectionSites, onHiddenSelectionSitesChanged } from '../lib/s
 // 플로팅 트리거 버튼/배지를 provider에 맞게 그리기 위해 활성 provider를 캐시.
 let activeProvider: ProviderId = 'builtin'
 let selectionHidden = true
+let selectionSettings = DEFAULT_SETTINGS.selection
 
 const HOST_ID = 'uber-translate-root'
 
@@ -247,16 +248,26 @@ export function initSelection(): void {
   void getHiddenSelectionSites().then(updateSites)
   onHiddenSelectionSitesChanged(updateSites)
   // 트리거 버튼 어트리뷰션 판단용 provider 캐시 (변경 시 갱신)
-  void getSettings().then((s) => (activeProvider = s.activeProvider))
-  onSettingsChanged((s) => (activeProvider = s.activeProvider))
+  const updateSettings = (s: Awaited<ReturnType<typeof getSettings>>) => {
+    activeProvider = s.activeProvider
+    selectionSettings = s.selection
+    hideButton()
+  }
+  void getSettings().then(updateSettings)
+  onSettingsChanged(updateSettings)
 
   document.addEventListener('mouseup', (e) => {
+    if (e.button !== 0) return
     // 우리 UI 내부 클릭은 무시
     if (ui && e.composedPath().includes(ui.root)) return
     if (e.composedPath().some((node) => node instanceof HTMLElement && node.id === 'uber-translate-writing')) return
+    const target = e.composedPath()[0] ?? e.target
     setTimeout(() => {
-      if (selectionHidden) return
-      const target = e.target
+      if (selectionHidden || selectionSettings.trigger === 'manual' ||
+          (selectionSettings.trigger === 'alt' && !e.altKey)) {
+        hideButton()
+        return
+      }
       if (target instanceof HTMLElement &&
           (target.closest('input, textarea') || target.isContentEditable)) {
         hideButton()
@@ -264,7 +275,7 @@ export function initSelection(): void {
       }
       const sel = window.getSelection()
       const text = sel?.toString().trim() ?? ''
-      if (!text || !sel || sel.rangeCount === 0) {
+      if (text.length < selectionSettings.minLength || !sel || sel.rangeCount === 0) {
         hideButton()
         return
       }

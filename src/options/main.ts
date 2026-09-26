@@ -10,6 +10,23 @@ const $ = <T extends HTMLElement>(id: string) => document.getElementById(id) as 
 const provider = $<HTMLSelectElement>('provider')
 const sourceLang = $<HTMLSelectElement>('sourceLang')
 const targetLang = $<HTMLSelectElement>('targetLang')
+const selectionTrigger = $<HTMLSelectElement>('selection-trigger')
+const writingTrigger = $<HTMLSelectElement>('writing-trigger')
+const writingFlags = ['textInputs', 'searchInputs', 'textareas', 'contentEditable', 'showWhenEmpty'] as const
+
+function updateBehaviorControls() {
+  $<HTMLInputElement>('selection-minLength').disabled = selectionTrigger.value === 'manual'
+  for (const key of writingFlags) $<HTMLInputElement>(`writing-${key}`).disabled = writingTrigger.value === 'manual'
+}
+selectionTrigger.addEventListener('change', updateBehaviorControls)
+writingTrigger.addEventListener('change', updateBehaviorControls)
+$('quiet-mode').addEventListener('click', () => {
+  selectionTrigger.value = 'manual'
+  writingTrigger.value = 'manual'
+  updateBehaviorControls()
+  $('status').textContent = '모두 수동으로 변경했습니다. 설정 저장을 눌러 적용하세요.'
+})
+
 
 // 어트리뷰션: 공식 배지 + (Google) 보증 부인 문구(원문) 주입
 $('google-badge').appendChild(googleBadge('color'))
@@ -42,6 +59,12 @@ provider.addEventListener('change', updateVisibility)
 
 async function load() {
   const s = await getSettings()
+  selectionTrigger.value = s.selection.trigger
+  $<HTMLInputElement>('selection-minLength').value = String(s.selection.minLength)
+  writingTrigger.value = s.writing.trigger
+  for (const key of writingFlags) $<HTMLInputElement>(`writing-${key}`).checked = s.writing[key]
+  $<HTMLTextAreaElement>('hiddenWritingSites').value = s.writing.hiddenSites.join('\n')
+  updateBehaviorControls()
   provider.value = s.activeProvider
   sourceLang.value = s.sourceLang
   targetLang.value = s.targetLang
@@ -56,8 +79,12 @@ async function load() {
   ;($('llm-model') as HTMLInputElement).value = s.llm.model
   ;($('llm-prompt') as HTMLTextAreaElement).value = s.llm.prompt
   updateVisibility()
+  for (const id of ['save', 'test', 'test-translate']) $<HTMLButtonElement>(id).disabled = false
 }
-void load()
+void load().catch(() => {
+  $('status').className = 'err'
+  $('status').textContent = '설정을 불러오지 못했습니다. 페이지를 새로고침해 주세요.'
+})
 
 /** 사용자 입력 URL 호스트에 대한 런타임 host 권한 요청 (optional_host_permissions) */
 async function ensureHostPermission(baseUrl: string): Promise<void> {
@@ -72,9 +99,21 @@ async function ensureHostPermission(baseUrl: string): Promise<void> {
 
 /** 현재 폼 값을 Settings로 수집 */
 async function collectSettings(): Promise<Settings> {
+  const minLength = $<HTMLInputElement>('selection-minLength')
+  if (!minLength.checkValidity() || !Number.isInteger(minLength.valueAsNumber) || minLength.valueAsNumber < 1 || minLength.valueAsNumber > 1000) {
+    minLength.reportValidity()
+    throw new Error('최소 선택 글자 수는 1~1,000 사이의 정수로 입력하세요.')
+  }
   const s = await getSettings()
   return {
     ...s,
+    selection: { trigger: selectionTrigger.value as Settings['selection']['trigger'], minLength: minLength.valueAsNumber },
+    writing: {
+      ...s.writing,
+      trigger: writingTrigger.value as Settings['writing']['trigger'],
+      ...Object.fromEntries(writingFlags.map((key) => [key, $<HTMLInputElement>(`writing-${key}`).checked])),
+      hiddenSites: readSites('hiddenWritingSites'),
+    },
     activeProvider: provider.value as ProviderId,
     sourceLang: sourceLang.value,
     targetLang: targetLang.value,
@@ -94,8 +133,18 @@ async function collectSettings(): Promise<Settings> {
   }
 }
 
+function readSites(id: string): string[] {
+  const sites = $<HTMLTextAreaElement>(id).value.toLowerCase().split(/\s+/).filter(Boolean)
+  if (sites.some((site) => {
+    try { return new URL(`https://${site}`).host !== site || /[/?#@*]/.test(site) }
+    catch { return true }
+  })) throw new Error('사이트 예외에는 URL 대신 호스트 이름만 입력하세요 (예: example.com).')
+  return [...new Set(sites)]
+}
+
 /** 저장 + (LLM/LibreTranslate) 런타임 host 권한 확보 */
 async function persist(next: Settings): Promise<void> {
+  const hiddenSites = readSites('hiddenSelectionSites')
   if (next.activeProvider === 'llm' && next.llm.baseUrl) {
     await ensureHostPermission(next.llm.baseUrl)
   }
@@ -103,14 +152,22 @@ async function persist(next: Settings): Promise<void> {
     await ensureHostPermission(next.libretranslate.baseUrl)
   }
   await saveSettings(next)
+  await saveHiddenSelectionSites(hiddenSites)
 }
 
 $<HTMLButtonElement>('save').addEventListener('click', async () => {
-  await persist(await collectSettings())
-  await saveHiddenSelectionSites($<HTMLTextAreaElement>('hiddenSelectionSites').value.split(/\s+/))
   const status = $('status')
-  status.textContent = '저장되었습니다 ✓'
-  setTimeout(() => (status.textContent = ''), 2000)
+  status.className = ''
+  $<HTMLButtonElement>('save').disabled = true
+  try {
+    await persist(await collectSettings())
+    status.textContent = '저장되었습니다. 열린 페이지에도 적용됩니다 ✓'
+  } catch (e) {
+    status.className = 'err'
+    status.textContent = e instanceof Error ? e.message : String(e)
+  } finally {
+    $<HTMLButtonElement>('save').disabled = false
+  }
 })
 
 // 대상 언어가 영어면 한국어 샘플, 아니면 영어 샘플 (같은 언어쌍 회피)로 실제 번역

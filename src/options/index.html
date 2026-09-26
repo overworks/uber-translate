@@ -44,7 +44,7 @@
 
       * { box-sizing: border-box; }
       body {
-        max-width: 660px; margin: 0 auto; padding: 40px 20px 64px;
+        max-width: 840px; margin: 0 auto; padding: 40px 20px 64px;
         font: 14px/1.6 system-ui, -apple-system, "Segoe UI", sans-serif;
         background: var(--bg); color: var(--text);
         -webkit-font-smoothing: antialiased;
@@ -137,6 +137,20 @@
         .field { grid-template-columns: 1fr; gap: 6px; }
         .hint { grid-column: 1; }
       }
+      .section-nav { display: flex; flex-wrap: wrap; gap: 8px; margin-bottom: 28px; }
+      .section-nav a { padding: 8px 14px; border-radius: 8px; background: var(--surface); color: var(--accent); text-decoration: none; border: 1px solid var(--border); }
+      h2 { font-size: 18px; margin: 28px 0 6px; scroll-margin-top: 20px; }
+      .section-description { color: var(--muted); margin: 0 0 22px; }
+      .preset { display: flex; align-items: center; justify-content: space-between; gap: 16px; padding: 18px; background: var(--accent-soft); border-radius: var(--r); margin-bottom: 24px; }
+      .preset p { margin: 4px 0 0; color: var(--muted); font-size: 12px; }
+      .checks { display: grid; gap: 10px; }
+      .checks label { display: flex; align-items: center; gap: 10px; color: var(--text); }
+      input[type="checkbox"] { width: 17px; height: 17px; accent-color: var(--accent); }
+      input, select, textarea { min-width: 0; }
+      :disabled { opacity: .5; cursor: default; }
+      .actions-row { position: sticky; bottom: 0; background: var(--surface); padding: 16px; border: 1px solid var(--border); border-radius: var(--r); box-shadow: var(--shadow); }
+      #status.err { color: var(--danger); }
+      @media (max-width: 520px) { .preset { align-items: stretch; flex-direction: column; } }
     </style>
   </head>
   <body>
@@ -144,12 +158,82 @@
       <span class="brand-mark">A文</span>
       <div>
         <h1>Uber Translate</h1>
-        <p>번역 서비스와 언어를 설정하세요</p>
+        <p>필요한 순간에만, 원하는 방식으로 번역하세요</p>
       </div>
     </header>
 
+    <nav class="section-nav" aria-label="설정 섹션">
+      <a href="#behavior">표시 및 실행</a><a href="#sites">사이트별 예외</a><a href="#service">번역 서비스 및 언어</a>
+    </nav>
+    <main>
+    <h2 id="behavior">표시 및 실행</h2>
+    <p class="section-description">자동 버튼 표시만 조절합니다. 우클릭 메뉴와 확장 팝업에서 직접 실행하는 번역은 항상 사용할 수 있습니다.</p>
+    <div class="preset">
+      <div><strong>자동 표시 없이 조용하게</strong><p>선택하거나 입력해도 버튼이 나타나지 않습니다. 아래에서 기능별로 다시 켤 수 있습니다.</p></div>
+      <button id="quiet-mode" class="secondary" type="button">모두 수동으로</button>
+    </div>
     <fieldset>
-      <legend>번역 서비스</legend>
+      <legend>선택 텍스트 번역</legend>
+      <div class="field">
+        <label for="selection-trigger">버튼 표시 방식</label>
+        <select id="selection-trigger">
+          <option value="manual">수동 · 우클릭으로만 실행 (기본)</option>
+          <option value="always">텍스트를 선택하면 표시</option>
+          <option value="alt">Alt / Option을 누르고 선택하면 표시</option>
+        </select>
+        <div class="hint">선택을 마칠 때 키를 누르고 있어야 합니다. 번역은 표시된 버튼을 눌렀을 때 실행됩니다.</div>
+      </div>
+      <div class="field">
+        <label for="selection-minLength">최소 선택 글자 수</label>
+        <input id="selection-minLength" type="number" min="1" max="1000" step="1" />
+        <div class="hint">1~1,000자. 앞뒤 공백은 제외합니다. 입력창 안에서는 선택 버튼을 표시하지 않습니다.</div>
+      </div>
+    </fieldset>
+    <fieldset>
+      <legend>입력창 번역</legend>
+      <div class="field">
+        <label for="writing-trigger">버튼 표시 방식</label>
+        <select id="writing-trigger">
+          <option value="manual">수동 · 우클릭으로만 실행 (기본)</option>
+          <option value="focus">입력창에 포커스하면 표시</option>
+        </select>
+      </div>
+      <div class="field">
+        <span id="writing-types-label">자동 표시할 입력창</span>
+        <div class="checks" role="group" aria-labelledby="writing-types-label">
+          <label><input id="writing-textInputs" type="checkbox" />일반 한 줄 입력창</label>
+          <label><input id="writing-searchInputs" type="checkbox" />검색 입력창</label>
+          <label><input id="writing-textareas" type="checkbox" />여러 줄 입력창</label>
+          <label><input id="writing-contentEditable" type="checkbox" />댓글·서식 편집 영역</label>
+          <label><input id="writing-showWhenEmpty" type="checkbox" />내용이 없는 빈 입력창에도 표시</label>
+        </div>
+        <div class="hint">비밀번호·읽기 전용 입력창에는 표시하지 않습니다. 미리보기를 열어 직접 적용해야 입력 내용이 바뀝니다.</div>
+      </div>
+      <div class="field">
+        <label for="writingTargetLang">작성 대상 언어</label>
+        <select id="writingTargetLang"></select>
+        <div class="hint">입력창 번역에 사용할 언어입니다. 읽기 번역 언어와 별도로 설정합니다.</div>
+      </div>
+    </fieldset>
+    <h2 id="sites">사이트별 예외</h2>
+    <p class="section-description">자동 표시를 켜더라도 아래 사이트에서는 버튼을 숨깁니다. 우클릭 번역은 계속 사용할 수 있습니다.</p>
+    <fieldset>
+      <legend>자동 버튼 숨김</legend>
+      <div class="field">
+        <label for="hiddenSelectionSites">선택 텍스트 버튼 숨김</label>
+        <textarea id="hiddenSelectionSites" placeholder="example.com&#10;www.example.org"></textarea>
+        <div class="hint">호스트 이름을 한 줄에 하나씩 입력하세요. 하위 도메인은 각각 설정합니다.</div>
+      </div>
+      <div class="field">
+        <label for="hiddenWritingSites">입력창 버튼 숨김</label>
+        <textarea id="hiddenWritingSites" placeholder="example.com&#10;www.example.org"></textarea>
+        <div class="hint">예: mail.example.com. 주소의 https:// 또는 경로는 입력하지 마세요.</div>
+      </div>
+    </fieldset>
+    <h2 id="service">번역 서비스 및 언어</h2>
+    <p class="section-description">선택 텍스트·전체 페이지·팝업 번역에 사용할 언어와 서비스를 설정합니다. 전체 페이지 번역은 직접 실행할 때만 동작합니다.</p>
+    <fieldset>
+      <legend>기본 번역 설정</legend>
       <div class="field">
         <label for="provider">활성 서비스</label>
         <select id="provider">
@@ -160,28 +244,8 @@
           <option value="llm">LLM (OpenAI 호환)</option>
         </select>
       </div>
-      <div class="field">
-        <label for="sourceLang">출발 언어</label>
-        <select id="sourceLang"></select>
-      </div>
-      <div class="field">
-        <label for="targetLang">기본 대상 언어</label>
-        <select id="targetLang"></select>
-      </div>
-    </fieldset>
-
-    <fieldset>
-      <legend>페이지에서 번역</legend>
-      <div class="field">
-        <label for="writingTargetLang">작성 대상 언어</label>
-        <select id="writingTargetLang"></select>
-        <div class="hint">입력창 번역에 사용할 언어입니다. 읽기 번역의 대상 언어와 별도로 설정합니다.</div>
-      </div>
-      <div class="field">
-        <label for="hiddenSelectionSites">드래그 버튼 숨김</label>
-        <textarea id="hiddenSelectionSites" placeholder="example.com&#10;www.example.org"></textarea>
-        <div class="hint">호스트 이름을 한 줄에 하나씩 입력하세요. 하위 도메인은 각각 설정합니다. 우클릭 번역은 계속 사용할 수 있습니다.</div>
-      </div>
+      <div class="field"><label for="sourceLang">출발 언어</label><select id="sourceLang"></select></div>
+      <div class="field"><label for="targetLang">읽기 대상 언어</label><select id="targetLang"></select></div>
     </fieldset>
 
     <fieldset id="google-config">
@@ -258,12 +322,13 @@
       </p>
     </div>
 
+    </main>
     <div class="actions-row">
-      <button id="save">저장</button>
-      <button id="test" class="secondary" type="button">연결 테스트</button>
-      <button id="test-translate" class="secondary" type="button">번역 테스트</button>
-      <span id="status"></span>
-      <span id="test-status"></span>
+      <button id="save" disabled>설정 저장</button>
+      <button id="test" disabled class="secondary" type="button">연결 테스트</button>
+      <button id="test-translate" disabled class="secondary" type="button">번역 테스트</button>
+      <span id="status" role="status" aria-live="polite"></span>
+      <span id="test-status" role="status" aria-live="polite"></span>
     </div>
     <div class="test-note">
       "연결 테스트"는 설정을 저장한 뒤 번역 없이 API 연결만 가볍게 확인합니다.

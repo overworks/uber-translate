@@ -26,7 +26,24 @@ export interface LlmConfig {
   prompt: string
 }
 
+export interface SelectionSettings {
+  trigger: 'manual' | 'always' | 'alt'
+  minLength: number
+}
+
+export interface WritingSettings {
+  trigger: 'manual' | 'focus'
+  textInputs: boolean
+  searchInputs: boolean
+  textareas: boolean
+  contentEditable: boolean
+  showWhenEmpty: boolean
+  hiddenSites: string[]
+}
+
 export interface Settings {
+  selection: SelectionSettings
+  writing: WritingSettings
   activeProvider: ProviderId
   /** 대상 언어 (BCP-47) */
   targetLang: string
@@ -41,6 +58,11 @@ export interface Settings {
 }
 
 export const DEFAULT_SETTINGS: Settings = {
+  selection: { trigger: 'manual', minLength: 2 },
+  writing: {
+    trigger: 'manual', textInputs: true, searchInputs: false,
+    textareas: true, contentEditable: true, showWhenEmpty: false, hiddenSites: [],
+  },
   activeProvider: 'builtin',
   targetLang: 'ko',
   writingTargetLang: 'en',
@@ -55,11 +77,16 @@ const KEY = 'settings'
 
 /** 저장된 설정을 기본값과 깊게 병합해 반환한다. */
 export async function getSettings(): Promise<Settings> {
-  const stored = (await chrome.storage.local.get(KEY))[KEY] as Partial<Settings> | undefined
+  return normalizeSettings((await chrome.storage.local.get(KEY))[KEY])
+}
+
+export function normalizeSettings(stored?: Partial<Settings>): Settings {
   if (!stored) return structuredClone(DEFAULT_SETTINGS)
   const merged: Settings = {
     ...DEFAULT_SETTINGS,
     ...stored,
+    selection: { ...DEFAULT_SETTINGS.selection, ...stored.selection },
+    writing: { ...DEFAULT_SETTINGS.writing, ...stored.writing },
     // google은 스프레드가 아닌 명시적 픽 — v3 시절의 accessToken(만료된 OAuth 토큰)
     // 등 폐기된 키가 저장소에 남아 다시 기록되지 않도록 한다.
     google: { apiKey: stored.google?.apiKey ?? DEFAULT_SETTINGS.google.apiKey },
@@ -72,6 +99,16 @@ export async function getSettings(): Promise<Settings> {
   if (!isAvailableProvider(merged.activeProvider)) {
     merged.activeProvider = DEFAULT_SETTINGS.activeProvider
   }
+  if (!['manual', 'always', 'alt'].includes(merged.selection.trigger)) merged.selection.trigger = 'manual'
+  const length = merged.selection.minLength
+  merged.selection.minLength = typeof length === 'number' && Number.isFinite(length)
+    ? Math.max(1, Math.min(1000, Math.round(length))) : DEFAULT_SETTINGS.selection.minLength
+  if (!['manual', 'focus'].includes(merged.writing.trigger)) merged.writing.trigger = 'manual'
+  for (const key of ['textInputs', 'searchInputs', 'textareas', 'contentEditable', 'showWhenEmpty'] as const) {
+    if (typeof merged.writing[key] !== 'boolean') merged.writing[key] = DEFAULT_SETTINGS.writing[key]
+  }
+  merged.writing.hiddenSites = Array.isArray(merged.writing.hiddenSites)
+    ? merged.writing.hiddenSites.filter((site): site is string => typeof site === 'string') : []
   return merged
 }
 
@@ -87,6 +124,6 @@ export async function saveSettings(settings: Settings): Promise<void> {
 
 export function onSettingsChanged(cb: (settings: Settings) => void): void {
   chrome.storage.onChanged.addListener((changes, area) => {
-    if (area === 'local' && changes[KEY]) cb(changes[KEY].newValue as Settings)
+    if (area === 'local' && changes[KEY]) cb(normalizeSettings(changes[KEY].newValue))
   })
 }

@@ -1,5 +1,5 @@
 import { translate } from '../lib/translate-client'
-import { getSettings } from '../lib/settings'
+import { DEFAULT_SETTINGS, getSettings, onSettingsChanged } from '../lib/settings'
 import { LANGUAGES } from '../lib/languages'
 import { attributionBadge } from '../lib/attribution'
 
@@ -9,6 +9,7 @@ let currentEditor: Editor | null = null
 let host: HTMLDivElement | null = null
 let panelOpen = false
 let generation = 0
+let writingSettings = DEFAULT_SETTINGS.writing
 
 function getEditor(target: EventTarget | null): Editor | null {
   if (!(target instanceof HTMLElement)) return null
@@ -87,6 +88,16 @@ function clearUi(): ShadowRoot {
 
 function showTrigger() {
   if (panelOpen) return
+  const editor = currentEditor
+  const allowedType = editor instanceof HTMLInputElement
+    ? (editor.type === 'search' ? writingSettings.searchInputs : writingSettings.textInputs)
+    : editor instanceof HTMLTextAreaElement ? writingSettings.textareas : writingSettings.contentEditable
+  if (!editor || !editor.isConnected || !getEditor(editor) || writingSettings.trigger === 'manual' ||
+      writingSettings.hiddenSites.includes(location.hostname) || !allowedType ||
+      (!writingSettings.showWhenEmpty && !textOf(editor).trim())) {
+    close()
+    return
+  }
   const shadow = clearUi()
   const button = document.createElement('button')
   button.type = 'button'
@@ -239,6 +250,26 @@ export function translateCurrentInput(): void {
 }
 
 export function initWriting(): void {
+  const updateSettings = (settings: Awaited<ReturnType<typeof getSettings>>) => {
+    writingSettings = settings.writing
+    showTrigger()
+  }
+  void getSettings().then(updateSettings)
+  onSettingsChanged(updateSettings)
+  document.addEventListener('input', (e) => {
+    if (host && e.composedPath().includes(host)) return
+    currentEditor = getEditor(e.composedPath()[0])
+    showTrigger()
+  })
+  document.addEventListener('focusout', () => {
+    setTimeout(() => {
+      if (document.activeElement === host || panelOpen) return
+      let active = document.activeElement
+      while (active?.shadowRoot?.activeElement) active = active.shadowRoot.activeElement
+      currentEditor = getEditor(active)
+      showTrigger()
+    }, 0)
+  })
   document.addEventListener('focusin', (e) => {
     if (host && e.composedPath().includes(host)) return
     currentEditor = getEditor(e.composedPath()[0])
