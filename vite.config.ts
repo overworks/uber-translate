@@ -5,6 +5,7 @@ import { modelMetadata } from './scripts/model-metadata'
 
 export default defineConfig({
   plugins: [crx({ manifest }), modelMetadata()],
+  build: { chunkSizeWarningLimit: 1200 },
   server: {
     port: 5173,
     strictPort: true,

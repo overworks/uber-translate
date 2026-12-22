@@ -1,7 +1,8 @@
-import snapshot from 'virtual:ai-model-metadata'
+import modelMetadataPath from 'virtual:ai-model-metadata-path'
 import {
   AI_DRIVERS, aiBaseUrl, isAiDriver, normalizeModelId, parseBaseUrl, type AiProvider,
 } from '../lib/ai-settings'
+import type { ModelMetadataSnapshot } from '../lib/model-metadata'
 import { getSettings, updateSettings, type Settings } from '../lib/settings'
 import { checkOllamaModel, listAiModels, type CatalogModel } from '../providers/ai-catalog'
 import { ensureHostPermission } from './host-permission'
@@ -23,6 +24,8 @@ export function initAiManagement(initial: Settings, onChange: (settings: Setting
   let providers = initial.aiProviders
   const catalog = new Map<string, CatalogModel>()
   let catalogProviderId: string | undefined
+  let snapshotRequest: Promise<ModelMetadataSnapshot> | undefined
+  let modelInfoRevision = 0
 
   for (const [id, info] of Object.entries(AI_DRIVERS)) driver.add(new Option(info.label, id))
 
@@ -36,23 +39,42 @@ export function initAiManagement(initial: Settings, onChange: (settings: Setting
     key.required = !info.custom
   }
 
-  function metadata(provider: AiProvider, id: string) {
-    if (provider.driver === 'ollama') return undefined
+  function loadModelMetadata() {
+    snapshotRequest ??= fetch(chrome.runtime.getURL(modelMetadataPath))
+      .then((response) => {
+        if (!response.ok) throw new Error(`HTTP ${response.status}`)
+        return response.json() as Promise<ModelMetadataSnapshot>
+      })
+      .catch((error) => {
+        snapshotRequest = undefined
+        throw new Error('모델 메타데이터를 불러오지 못했습니다.', { cause: error })
+      })
+    return snapshotRequest
+  }
+
+  function metadata(snapshot: ModelMetadataSnapshot | undefined, provider: AiProvider, id: string) {
+    if (!snapshot || provider.driver === 'ollama') return undefined
     const catalogId = provider.driver === 'gemini' ? 'google' : provider.driver === 'compatible'
       ? snapshot.baseUrls[aiBaseUrl(provider)] : provider.driver
     const models = catalogId && Object.hasOwn(snapshot.models, catalogId) ? snapshot.models[catalogId] : undefined
     return models && Object.hasOwn(models, id) ? models[id] : undefined
   }
 
-  function showModelInfo() {
-    const model = catalog.get(remoteId.value.trim())
+  async function showModelInfo() {
+    const revision = ++modelInfoRevision
+    const info = $('ai-model-info')
+    const id = remoteId.value.trim()
     const provider = current()
-    let supportsStructured = model?.structuredOutput
-    if (supportsStructured === undefined && provider && remoteId.value.trim()) {
-      try { supportsStructured = metadata(provider, normalizeModelId(provider.driver, remoteId.value))?.structuredOutput }
-      catch { /* A migrated endpoint may still need a valid URL. */ }
+    let supportsStructured = catalog.get(id)?.structuredOutput
+    if (supportsStructured === undefined && provider && provider.driver !== 'ollama' && id) {
+      info.textContent = ''
+      try {
+        const snapshot = await loadModelMetadata()
+        supportsStructured = metadata(snapshot, provider, normalizeModelId(provider.driver, id))?.structuredOutput
+      } catch { /* Metadata is optional when displaying model capabilities. */ }
     }
-    $('ai-model-info').textContent = supportsStructured === undefined ? ''
+    if (revision !== modelInfoRevision) return
+    info.textContent = supportsStructured === undefined ? ''
       : supportsStructured ? '카탈로그의 구조화 출력 표시 · 지원' : '카탈로그의 구조화 출력 표시 · 미지원'
   }
 
@@ -63,7 +85,7 @@ export function initAiManagement(initial: Settings, onChange: (settings: Setting
     catalogPicker.value = model?.remoteId ?? ''
     $('ai-save-model').textContent = model ? '모델 저장' : '모델 추가'
     $<HTMLButtonElement>('ai-remove-model').disabled = !model
-    showModelInfo()
+    void showModelInfo()
   }
 
   function renderProvider(modelId = '') {
@@ -124,10 +146,10 @@ export function initAiManagement(initial: Settings, onChange: (settings: Setting
   })
   picker.addEventListener('change', () => { status.textContent = ''; renderProvider() })
   modelPicker.addEventListener('change', renderModel)
-  remoteId.addEventListener('input', showModelInfo)
+  remoteId.addEventListener('input', () => void showModelInfo())
   catalogPicker.addEventListener('change', () => {
     if (catalogPicker.value) remoteId.value = catalogPicker.value
-    showModelInfo()
+    void showModelInfo()
   })
 
   $('ai-provider-form').addEventListener('submit', (event) => {
@@ -167,10 +189,13 @@ export function initAiManagement(initial: Settings, onChange: (settings: Setting
     catalog.clear()
     catalogPicker.replaceChildren(new Option('모델 선택', ''))
     $('ai-catalog-field').classList.add('hidden')
-    const models = await listAiModels(latest)
+    const [models, snapshot] = await Promise.all([
+      listAiModels(latest),
+      latest.driver === 'ollama' ? undefined : loadModelMetadata(),
+    ])
     catalogProviderId = latest.id
     for (const model of models) {
-      const info = metadata(latest, model.id)
+      const info = metadata(snapshot, latest, model.id)
       if (model.supportsText === false || info?.supportsText === false) continue
       catalog.set(model.id, {
         ...model, name: model.name ?? info?.name,
