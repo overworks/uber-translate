@@ -1,5 +1,5 @@
 import { translate } from '../lib/translate-client'
-import { DEFAULT_SETTINGS, getSettings, onSettingsChanged } from '../lib/settings'
+import { attributionProvider, DEFAULT_SETTINGS, getSettings, onSettingsChanged } from '../lib/settings'
 import { LANGUAGES } from '../lib/languages'
 import { attributionBadge } from '../lib/attribution'
 
@@ -163,7 +163,7 @@ export function translateCurrentInput(): void {
     try {
       if (!originalText.trim()) throw new Error('입력창에 번역할 내용을 입력하세요.')
       const settings = await getSettings()
-      const badge = attributionBadge(settings.activeProvider, 'white')
+      const badge = attributionBadge(attributionProvider(settings), 'white')
       panel.querySelector('.badge')!.replaceChildren(...(badge ? [badge] : []))
       const translated = await translate({ text: [originalText], source: 'auto', target: select.value }, settings)
       if (!isCurrent() || runId !== attempt) return

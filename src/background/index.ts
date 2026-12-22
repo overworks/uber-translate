@@ -1,5 +1,7 @@
+import { aiBaseUrl, findAiModel } from '../lib/ai-settings'
+import { translateWithAi } from '../providers/ai-translate'
 import { getProvider } from '../providers'
-import { getSettings } from '../lib/settings'
+import { getSettings, isProviderId } from '../lib/settings'
 import type { PageMessage, TranslateMessage, TranslateResponse } from '../lib/messaging'
 
 // 네트워크 provider 번역 요청 처리 (Google / DeepL / LLM)
@@ -8,8 +10,20 @@ chrome.runtime.onMessage.addListener((msg: TranslateMessage, _sender, sendRespon
   ;(async () => {
     try {
       const settings = await getSettings()
-      const provider = getProvider(settings.activeProvider)
-      const result = await provider.translate(msg.req, settings)
+      const target = msg.target ?? settings.activeTarget
+      let result
+      if (target.type === 'ai') {
+        const selected = findAiModel(settings.aiProviders, target)
+        if (!selected) throw new Error('등록된 AI 모델을 찾을 수 없습니다. 설정에서 다시 선택하세요.')
+        const origin = new URL(aiBaseUrl(selected.provider)).origin + '/*'
+        if (!await chrome.permissions.contains({ origins: [origin] })) {
+          throw new Error('AI 프로바이더에 접근할 수 없습니다. 설정에서 호스트 권한을 허용하세요.')
+        }
+        result = await translateWithAi(msg.req, selected.provider, selected.model)
+      } else {
+        if (!isProviderId(target.id)) throw new Error('번역 서비스를 찾을 수 없습니다.')
+        result = await getProvider(target.id).translate(msg.req, settings)
+      }
       sendResponse({ result } satisfies TranslateResponse)
     } catch (e) {
       sendResponse({ error: e instanceof Error ? e.message : String(e) } satisfies TranslateResponse)

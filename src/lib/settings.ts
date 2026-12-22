@@ -1,4 +1,14 @@
-export type ProviderId = 'builtin' | 'google' | 'deepl' | 'libretranslate' | 'llm'
+import { aiBaseUrl, findAiModel, isAiDriver, type AiProvider, type AiTarget } from './ai-settings'
+
+export const PROVIDER_LABELS = {
+  builtin: 'Chrome 내장 번역기',
+  google: 'Google 번역',
+  deepl: 'DeepL',
+  libretranslate: 'LibreTranslate',
+} as const
+
+export type ProviderId = keyof typeof PROVIDER_LABELS
+export type TranslationTarget = { type: 'service'; id: ProviderId } | AiTarget
 
 /** Google Cloud Translation v2 — API 키 하나로 동작 */
 export interface GoogleConfig {
@@ -17,8 +27,7 @@ export interface LibreTranslateConfig {
   apiKey: string
 }
 
-/** OpenAI-compatible 범용 설정 (OpenAI, OpenRouter, Groq, LM Studio, Ollama 등) */
-export interface LlmConfig {
+interface LegacyLlmConfig {
   baseUrl: string
   apiKey: string
   model: string
@@ -44,7 +53,8 @@ export interface WritingSettings {
 export interface Settings {
   selection: SelectionSettings
   writing: WritingSettings
-  activeProvider: ProviderId
+  activeTarget: TranslationTarget
+  aiProviders: AiProvider[]
   /** 대상 언어 (BCP-47) */
   targetLang: string
   /** 입력창 작성 번역의 대상 언어 */
@@ -54,7 +64,6 @@ export interface Settings {
   google: GoogleConfig
   deepl: DeeplConfig
   libretranslate: LibreTranslateConfig
-  llm: LlmConfig
 }
 
 export const DEFAULT_SETTINGS: Settings = {
@@ -63,28 +72,58 @@ export const DEFAULT_SETTINGS: Settings = {
     trigger: 'manual', textInputs: true, searchInputs: false,
     textareas: true, contentEditable: true, showWhenEmpty: false, hiddenSites: [],
   },
-  activeProvider: 'builtin',
+  activeTarget: { type: 'service', id: 'builtin' },
+  aiProviders: [],
   targetLang: 'ko',
   writingTargetLang: 'en',
   sourceLang: 'auto',
   google: { apiKey: '' },
   deepl: { apiKey: '' },
   libretranslate: { baseUrl: '', apiKey: '' },
-  llm: { baseUrl: 'https://api.openai.com/v1', apiKey: '', model: 'gpt-4o-mini', prompt: '' },
 }
 
 const KEY = 'settings'
+const LEGACY_LLM: LegacyLlmConfig = {
+  baseUrl: 'https://api.openai.com/v1', apiKey: '', model: 'gpt-4o-mini', prompt: '',
+}
+type StoredSettings = Partial<Settings> & { activeProvider?: string; llm?: Partial<LegacyLlmConfig> }
 
 /** 저장된 설정을 기본값과 깊게 병합해 반환한다. */
 export async function getSettings(): Promise<Settings> {
   return normalizeSettings((await chrome.storage.local.get(KEY))[KEY])
 }
 
-export function normalizeSettings(stored?: Partial<Settings>): Settings {
+export function normalizeSettings(stored?: StoredSettings): Settings {
   if (!stored) return structuredClone(DEFAULT_SETTINGS)
+  const { activeProvider, llm, ...current } = stored
+  const aiProviders = Array.isArray(current.aiProviders)
+    ? current.aiProviders.filter((provider) => provider && isAiDriver(provider.driver) && Array.isArray(provider.models))
+    : []
+  let activeTarget = current.activeTarget
+  if (!activeTarget && isProviderId(activeProvider)) activeTarget = { type: 'service', id: activeProvider }
+  if (!Array.isArray(current.aiProviders) && (llm || activeProvider === 'llm')) {
+    const legacy = { ...LEGACY_LLM, ...llm }
+    const configured = (Object.keys(LEGACY_LLM) as (keyof LegacyLlmConfig)[])
+      .some((key) => legacy[key] !== LEGACY_LLM[key])
+    if (configured || activeProvider === 'llm') {
+      aiProviders.push({
+        id: 'legacy-openai-compatible',
+        name: '이전 LLM 설정',
+        driver: 'compatible',
+        baseUrl: legacy.baseUrl,
+        apiKey: legacy.apiKey,
+        models: [{ id: 'legacy-model', remoteId: legacy.model, prompt: legacy.prompt }],
+      })
+      if (!activeTarget && activeProvider === 'llm') {
+        activeTarget = { type: 'ai', providerId: 'legacy-openai-compatible', modelId: 'legacy-model' }
+      }
+    }
+  }
   const merged: Settings = {
     ...DEFAULT_SETTINGS,
-    ...stored,
+    ...current,
+    aiProviders,
+    activeTarget: validTarget(activeTarget, aiProviders) ? activeTarget : { ...DEFAULT_SETTINGS.activeTarget },
     selection: { ...DEFAULT_SETTINGS.selection, ...stored.selection },
     writing: { ...DEFAULT_SETTINGS.writing, ...stored.writing },
     // google은 스프레드가 아닌 명시적 픽 — v3 시절의 accessToken(만료된 OAuth 토큰)
@@ -92,12 +131,6 @@ export function normalizeSettings(stored?: Partial<Settings>): Settings {
     google: { apiKey: stored.google?.apiKey ?? DEFAULT_SETTINGS.google.apiKey },
     deepl: { ...DEFAULT_SETTINGS.deepl, ...stored.deepl },
     libretranslate: { ...DEFAULT_SETTINGS.libretranslate, ...stored.libretranslate },
-    llm: { ...DEFAULT_SETTINGS.llm, ...stored.llm },
-  }
-  // 저장된 activeProvider가 알 수 없는 값이면 기본값으로 되돌린다. 이렇게 하지 않으면
-  // getProvider가 throw하거나 옵션 셀렉트가 빈 값이 되어 무효한 provider 상태가 저장될 수 있다.
-  if (!isAvailableProvider(merged.activeProvider)) {
-    merged.activeProvider = DEFAULT_SETTINGS.activeProvider
   }
   if (!['manual', 'always', 'alt'].includes(merged.selection.trigger)) merged.selection.trigger = 'manual'
   const length = merged.selection.minLength
@@ -112,14 +145,42 @@ export function normalizeSettings(stored?: Partial<Settings>): Settings {
   return merged
 }
 
-/** 선택 가능한 provider인지 검사한다. */
-function isAvailableProvider(id: unknown): id is ProviderId {
-  const available: ProviderId[] = ['builtin', 'google', 'deepl', 'libretranslate', 'llm']
-  return typeof id === 'string' && (available as string[]).includes(id)
+export function isProviderId(id: unknown): id is ProviderId {
+  return typeof id === 'string' && Object.hasOwn(PROVIDER_LABELS, id)
 }
 
-export async function saveSettings(settings: Settings): Promise<void> {
-  await chrome.storage.local.set({ [KEY]: settings })
+function validTarget(target: TranslationTarget | undefined, providers: AiProvider[]): target is TranslationTarget {
+  if (target?.type === 'service') return isProviderId(target.id)
+  if (target?.type !== 'ai') return false
+  const selected = findAiModel(providers, target)
+  if (!selected?.model.remoteId?.trim()) return false
+  try {
+    aiBaseUrl(selected.provider)
+    return true
+  } catch {
+    return false
+  }
+}
+
+export function targetLabel(settings: Settings): string {
+  const target = settings.activeTarget
+  if (target.type === 'service') return PROVIDER_LABELS[target.id]
+  const selected = findAiModel(settings.aiProviders, target)
+  return selected ? `${selected.provider.name} · ${selected.model.name ?? selected.model.remoteId}` : 'AI 모델'
+}
+
+export function attributionProvider(settings: Settings): ProviderId | undefined {
+  return settings.activeTarget.type === 'service' ? settings.activeTarget.id : undefined
+}
+
+export async function updateSettings(change: (settings: Settings) => void): Promise<Settings> {
+  return navigator.locks.request('uber-translate:settings', async () => {
+    const settings = await getSettings()
+    change(settings)
+    const next = normalizeSettings(settings)
+    await chrome.storage.local.set({ [KEY]: next })
+    return next
+  })
 }
 
 export function onSettingsChanged(cb: (settings: Settings) => void): void {

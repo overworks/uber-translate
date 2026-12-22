@@ -1,7 +1,11 @@
-import { getSettings, saveSettings, type ProviderId, type Settings } from '../lib/settings'
+import { aiBaseUrl, findAiModel } from '../lib/ai-settings'
+import { getSettings, PROVIDER_LABELS, targetLabel, updateSettings, type Settings, type TranslationTarget } from '../lib/settings'
+import { listAiModels } from '../providers/ai-catalog'
+import { initAiManagement } from './ai-management'
+import { ensureHostPermission } from './host-permission'
 import { LANGUAGES, SOURCE_LANGUAGES } from '../lib/languages'
 import { translate } from '../lib/translate-client'
-import { getProvider, PROVIDER_LABELS } from '../providers'
+import { getProvider } from '../providers'
 import { googleBadge, deeplBadge, GOOGLE_DISCLAIMER } from '../lib/attribution'
 import { getHiddenSelectionSites, saveHiddenSelectionSites } from '../lib/site-settings'
 
@@ -45,15 +49,46 @@ fillLangSelect(sourceLang, SOURCE_LANGUAGES)
 fillLangSelect(targetLang, LANGUAGES)
 fillLangSelect($<HTMLSelectElement>('writingTargetLang'), LANGUAGES)
 
+let settings: Settings
+const targets = new Map<string, TranslationTarget>()
+
+function targetValue(target: TranslationTarget): string {
+  return target.type === 'service' ? target.id : JSON.stringify([target.providerId, target.modelId])
+}
+
+function renderTargets(next: Settings, selected = targetValue(next.activeTarget)) {
+  settings = next
+  provider.querySelector('optgroup')?.remove()
+  targets.clear()
+  for (const id of Object.keys(PROVIDER_LABELS) as (keyof typeof PROVIDER_LABELS)[]) {
+    targets.set(id, { type: 'service', id })
+  }
+  const group = document.createElement('optgroup')
+  group.label = '등록한 AI 모델'
+  for (const ai of next.aiProviders) {
+    try { aiBaseUrl(ai) } catch { continue }
+    for (const model of ai.models) {
+      if (!model.remoteId.trim()) continue
+      const target = { type: 'ai', providerId: ai.id, modelId: model.id } as const
+      const value = targetValue(target)
+      targets.set(value, target)
+      group.append(new Option(`${ai.name} · ${model.name ?? model.remoteId}`, value))
+    }
+  }
+  if (group.childElementCount) provider.append(group)
+  provider.value = targets.has(selected) ? selected : targetValue(next.activeTarget)
+  updateVisibility()
+}
+
 /** provider 선택에 따라 관련 설정 섹션만 표시 */
 function updateVisibility() {
-  const p = provider.value as ProviderId
+  const target = targets.get(provider.value)
+  const p = target?.type === 'service' ? target.id : undefined
   $('google-config').classList.toggle('hidden', p !== 'google')
   $('google-legal').classList.toggle('hidden', p !== 'google')
   $('deepl-legal').classList.toggle('hidden', p !== 'deepl')
   $('deepl-config').classList.toggle('hidden', p !== 'deepl')
   $('libretranslate-config').classList.toggle('hidden', p !== 'libretranslate')
-  $('llm-config').classList.toggle('hidden', p !== 'llm')
 }
 provider.addEventListener('change', updateVisibility)
 
@@ -65,7 +100,7 @@ async function load() {
   for (const key of writingFlags) $<HTMLInputElement>(`writing-${key}`).checked = s.writing[key]
   $<HTMLTextAreaElement>('hiddenWritingSites').value = s.writing.hiddenSites.join('\n')
   updateBehaviorControls()
-  provider.value = s.activeProvider
+  renderTargets(s)
   sourceLang.value = s.sourceLang
   targetLang.value = s.targetLang
   $<HTMLSelectElement>('writingTargetLang').value = s.writingTargetLang
@@ -74,11 +109,15 @@ async function load() {
   ;($('deepl-apiKey') as HTMLInputElement).value = s.deepl.apiKey
   ;($('libretranslate-baseUrl') as HTMLInputElement).value = s.libretranslate.baseUrl
   ;($('libretranslate-apiKey') as HTMLInputElement).value = s.libretranslate.apiKey
-  ;($('llm-baseUrl') as HTMLInputElement).value = s.llm.baseUrl
-  ;($('llm-apiKey') as HTMLInputElement).value = s.llm.apiKey
-  ;($('llm-model') as HTMLInputElement).value = s.llm.model
-  ;($('llm-prompt') as HTMLTextAreaElement).value = s.llm.prompt
-  updateVisibility()
+  initAiManagement(s, (next) => {
+    const selected = provider.value
+    const previous = settings.activeTarget
+    renderTargets(next, selected)
+    if (previous.type === 'ai' && !findAiModel(next.aiProviders, previous)) {
+      $('status').className = ''
+      $('status').textContent = '활성 모델이 삭제되어 Chrome 내장 번역기로 전환했습니다.'
+    }
+  })
   for (const id of ['save', 'test', 'test-translate']) $<HTMLButtonElement>(id).disabled = false
 }
 void load().catch(() => {
@@ -86,35 +125,24 @@ void load().catch(() => {
   $('status').textContent = '설정을 불러오지 못했습니다. 페이지를 새로고침해 주세요.'
 })
 
-/** 사용자 입력 URL 호스트에 대한 런타임 host 권한 요청 (optional_host_permissions) */
-async function ensureHostPermission(baseUrl: string): Promise<void> {
-  try {
-    const origin = new URL(baseUrl).origin + '/*'
-    const has = await chrome.permissions.contains({ origins: [origin] })
-    if (!has) await chrome.permissions.request({ origins: [origin] })
-  } catch {
-    /* URL 파싱 실패 등은 무시 — fetch 시점에 오류로 드러남 */
-  }
-}
-
-/** 현재 폼 값을 Settings로 수집 */
-async function collectSettings(): Promise<Settings> {
+/** 현재 폼에서 변경할 설정을 읽는다. */
+function collectSettings(): Omit<Settings, 'aiProviders'> {
   const minLength = $<HTMLInputElement>('selection-minLength')
   if (!minLength.checkValidity() || !Number.isInteger(minLength.valueAsNumber) || minLength.valueAsNumber < 1 || minLength.valueAsNumber > 1000) {
     minLength.reportValidity()
     throw new Error('최소 선택 글자 수는 1~1,000 사이의 정수로 입력하세요.')
   }
-  const s = await getSettings()
+  const activeTarget = targets.get(provider.value)
+  if (!activeTarget) throw new Error('활성 번역 대상을 선택하세요.')
   return {
-    ...s,
     selection: { trigger: selectionTrigger.value as Settings['selection']['trigger'], minLength: minLength.valueAsNumber },
     writing: {
-      ...s.writing,
+      ...settings.writing,
       trigger: writingTrigger.value as Settings['writing']['trigger'],
       ...Object.fromEntries(writingFlags.map((key) => [key, $<HTMLInputElement>(`writing-${key}`).checked])),
       hiddenSites: readSites('hiddenWritingSites'),
     },
-    activeProvider: provider.value as ProviderId,
+    activeTarget,
     sourceLang: sourceLang.value,
     targetLang: targetLang.value,
     writingTargetLang: $<HTMLSelectElement>('writingTargetLang').value,
@@ -123,12 +151,6 @@ async function collectSettings(): Promise<Settings> {
     libretranslate: {
       baseUrl: ($('libretranslate-baseUrl') as HTMLInputElement).value.trim(),
       apiKey: ($('libretranslate-apiKey') as HTMLInputElement).value.trim(),
-    },
-    llm: {
-      baseUrl: ($('llm-baseUrl') as HTMLInputElement).value.trim(),
-      apiKey: ($('llm-apiKey') as HTMLInputElement).value.trim(),
-      model: ($('llm-model') as HTMLInputElement).value.trim(),
-      prompt: ($('llm-prompt') as HTMLTextAreaElement).value.trim(),
     },
   }
 }
@@ -142,17 +164,27 @@ function readSites(id: string): string[] {
   return [...new Set(sites)]
 }
 
-/** 저장 + (LLM/LibreTranslate) 런타임 host 권한 확보 */
-async function persist(next: Settings): Promise<void> {
+async function persist(form: Omit<Settings, 'aiProviders'>): Promise<Settings> {
   const hiddenSites = readSites('hiddenSelectionSites')
-  if (next.activeProvider === 'llm' && next.llm.baseUrl) {
-    await ensureHostPermission(next.llm.baseUrl)
+  const target = form.activeTarget
+  const selected = target.type === 'ai' ? findAiModel(settings.aiProviders, target) : undefined
+  const baseUrl = selected ? aiBaseUrl(selected.provider) : undefined
+  if (baseUrl) await ensureHostPermission(baseUrl)
+  if (target.type === 'service' && target.id === 'libretranslate' && form.libretranslate.baseUrl) {
+    await ensureHostPermission(form.libretranslate.baseUrl)
   }
-  if (next.activeProvider === 'libretranslate' && next.libretranslate.baseUrl) {
-    await ensureHostPermission(next.libretranslate.baseUrl)
-  }
-  await saveSettings(next)
+  const next = await updateSettings((latest) => {
+    if (target.type === 'ai') {
+      const actual = findAiModel(latest.aiProviders, target)
+      if (!actual || !actual.model.remoteId || aiBaseUrl(actual.provider) !== baseUrl) {
+        throw new Error('AI 모델 설정이 바뀌었습니다. 설정을 다시 여세요.')
+      }
+    }
+    Object.assign(latest, form)
+  })
+  settings = next
   await saveHiddenSelectionSites(hiddenSites)
+  return next
 }
 
 $<HTMLButtonElement>('save').addEventListener('click', async () => {
@@ -160,7 +192,7 @@ $<HTMLButtonElement>('save').addEventListener('click', async () => {
   status.className = ''
   $<HTMLButtonElement>('save').disabled = true
   try {
-    await persist(await collectSettings())
+    await persist(collectSettings())
     status.textContent = '저장되었습니다. 열린 페이지에도 적용됩니다 ✓'
   } catch (e) {
     status.className = 'err'
@@ -193,16 +225,18 @@ async function runTest(mode: 'connection' | 'translate') {
   out.className = ''
   out.textContent = '테스트 중…'
   try {
-    const next = await collectSettings()
-    await persist(next) // background/직접 fetch가 동일 설정·권한을 쓰도록 먼저 저장
-    const label = PROVIDER_LABELS[next.activeProvider]
-    const provider = getProvider(next.activeProvider)
-
-    // 옵션 페이지는 host 권한이 있으면 CORS 없이 직접 fetch 가능.
-    const detail =
-      mode === 'connection' && provider.test
-        ? await provider.test(next)
-        : await sampleTranslate(next)
+    const next = await persist(collectSettings())
+    const label = targetLabel(next)
+    const target = next.activeTarget
+    let detail: string
+    if (mode === 'connection' && target.type === 'ai') {
+      const selected = findAiModel(next.aiProviders, target)
+      if (!selected) throw new Error('등록한 AI 모델을 찾을 수 없습니다.')
+      detail = `모델 ${(await listAiModels(selected.provider)).length}개 확인`
+    } else {
+      const provider = target.type === 'service' ? getProvider(target.id) : undefined
+      detail = mode === 'connection' && provider?.test ? await provider.test(next) : await sampleTranslate(next)
+    }
 
     out.className = 'ok'
     out.textContent = `${mode === 'translate' ? '번역 성공' : '연결 성공'} ✓ (${label}: ${detail})`

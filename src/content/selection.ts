@@ -1,11 +1,11 @@
 import { translate } from '../lib/translate-client'
-import { DEFAULT_SETTINGS, getSettings, onSettingsChanged, type ProviderId } from '../lib/settings'
-import { addHistory } from '../lib/history'
+import { attributionProvider, DEFAULT_SETTINGS, getSettings, onSettingsChanged, type ProviderId } from '../lib/settings'
+import { addHistory, historyProvider } from '../lib/history'
 import { attributionBadge } from '../lib/attribution'
 import { getHiddenSelectionSites, onHiddenSelectionSitesChanged } from '../lib/site-settings'
 
 // 플로팅 트리거 버튼/배지를 provider에 맞게 그리기 위해 활성 provider를 캐시.
-let activeProvider: ProviderId = 'builtin'
+let activeProvider: ProviderId | undefined = 'builtin'
 let selectionHidden = true
 let selectionSettings = DEFAULT_SETTINGS.selection
 
@@ -167,7 +167,7 @@ async function runTranslation(text: string, rect: DOMRect | null) {
       sourceLang: settings.sourceLang,
       detectedSource: result.detectedSource,
       target: settings.targetLang,
-      provider: settings.activeProvider,
+      ...historyProvider(settings),
     })
     tooltip.textContent = ''
     const body = document.createElement('div')
@@ -197,7 +197,7 @@ async function runTranslation(text: string, rect: DOMRect | null) {
     tooltip.appendChild(foot)
 
     // Google/DeepL 사용 시 결과 인접 어트리뷰션 배지 (provider 요구사항)
-    const badge = attributionBadge(settings.activeProvider, 'white')
+    const badge = attributionBadge(attributionProvider(settings), 'white')
     if (badge) {
       badge.style.cssText += 'margin-top:8px;opacity:.9;'
       tooltip.appendChild(badge)
@@ -249,7 +249,7 @@ export function initSelection(): void {
   onHiddenSelectionSitesChanged(updateSites)
   // 트리거 버튼 어트리뷰션 판단용 provider 캐시 (변경 시 갱신)
   const updateSettings = (s: Awaited<ReturnType<typeof getSettings>>) => {
-    activeProvider = s.activeProvider
+    activeProvider = attributionProvider(s)
     selectionSettings = s.selection
     hideButton()
   }

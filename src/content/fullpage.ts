@@ -1,5 +1,5 @@
 import { translate } from '../lib/translate-client'
-import { getSettings } from '../lib/settings'
+import { attributionProvider, getSettings } from '../lib/settings'
 import { attributionBadge } from '../lib/attribution'
 import type { ProviderId } from '../lib/settings'
 
@@ -53,7 +53,7 @@ function clearStatus(delay = 1500) {
 const ATTR_ID = 'uber-translate-attribution'
 
 /** Google/DeepL 사용 시 번역된 페이지에 상시 노출되는 어트리뷰션 배지 */
-function showAttribution(provider: ProviderId) {
+function showAttribution(provider: ProviderId | undefined) {
   const badge = attributionBadge(provider, 'white')
   if (!badge || document.getElementById(ATTR_ID)) return
   const wrap = document.createElement('div')
@@ -99,7 +99,7 @@ export async function translatePage(): Promise<void> {
     }
     setStatus('번역 완료 ✓')
     clearStatus()
-    showAttribution(settings.activeProvider)
+    showAttribution(attributionProvider(settings))
   } catch (e) {
     setStatus(e instanceof Error ? e.message : String(e), true)
     clearStatus(4000)

@@ -1,4 +1,4 @@
-import type { ProviderId } from './settings'
+import { targetLabel, type ProviderId, type Settings } from './settings'
 
 export interface HistoryEntry {
   /** 저장 시각 (epoch ms) — 정렬·표시용 */
@@ -10,7 +10,16 @@ export interface HistoryEntry {
   /** 실제 감지된 출발 언어 (있으면) */
   detectedSource?: string
   target: string
-  provider: ProviderId
+  provider: ProviderId | 'llm' | 'ai'
+  aiModel?: { providerId: string; modelId: string; label: string }
+}
+
+export function historyProvider(settings: Settings): Pick<HistoryEntry, 'provider' | 'aiModel'> {
+  const target = settings.activeTarget
+  return target.type === 'service' ? { provider: target.id } : {
+    provider: 'ai',
+    aiModel: { providerId: target.providerId, modelId: target.modelId, label: targetLabel(settings) },
+  }
 }
 
 const KEY = 'history'
@@ -28,7 +37,9 @@ export async function addHistory(entry: HistoryEntry): Promise<void> {
   const list = await getHistory()
   const deduped = list.filter(
     (e) =>
-      !(e.source === entry.source && e.target === entry.target && e.provider === entry.provider),
+      !(e.source === entry.source && e.target === entry.target && e.provider === entry.provider
+        && e.aiModel?.providerId === entry.aiModel?.providerId
+        && e.aiModel?.modelId === entry.aiModel?.modelId),
   )
   deduped.unshift(entry)
   await chrome.storage.local.set({ [KEY]: deduped.slice(0, MAX_HISTORY) })

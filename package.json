@@ -1,18 +1,30 @@
 {
   "name": "uber-translate",
   "version": "0.2.0",
-  "description": "번역 서비스(Google, DeepL, OpenAI 호환 LLM, Chrome 내장)를 직접 골라 쓰는 Chrome 번역 확장",
+  "description": "Chrome 내장 번역기, 외부 번역 서비스, 등록한 AI 모델을 골라 쓰는 Chrome 번역 확장",
   "type": "module",
   "scripts": {
     "dev": "vite",
     "build": "vite build",
     "typecheck": "tsc --noEmit",
-    "package:store": "npm run typecheck && npm run build && node scripts/package-store.mjs"
+    "package:store": "npm run typecheck && npm run build && node scripts/package-store.mjs",
+    "test": "node --test tests/*.test.mjs"
   },
   "devDependencies": {
     "@crxjs/vite-plugin": "^2.0.0-beta.28",
+    "@opencode-ai/models": "0.0.173",
     "@types/chrome": "^0.0.268",
+    "@types/node": "^22.20.8",
     "typescript": "^5.5.4",
     "vite": "^8.4.5"
+  },
+  "dependencies": {
+    "@ai-sdk/anthropic": "4.0.127",
+    "@ai-sdk/google": "4.0.148",
+    "@ai-sdk/openai": "4.0.143",
+    "@ai-sdk/openai-compatible": "3.0.111",
+    "ai": "7.1.17",
+    "ollama-ai-provider-v2": "4.1.0",
+    "zod": "4.6.7"
   }
 }

@@ -1,5 +1,5 @@
 Uber Translate는 번역 서비스를 직접 골라 쓰는 Chrome 번역 확장 프로그램입니다.
-Chrome 내장 번역기, Google Cloud Translation, DeepL, LibreTranslate, OpenAI 호환 LLM을 지원합니다.
+Chrome 내장 번역기, Google Cloud Translation, DeepL, LibreTranslate, OpenAI, Anthropic, Gemini, Ollama 및 OpenAI 호환 AI 모델을 지원합니다.
 
 주요 기능
 • 선택 텍스트 번역: 드래그 후 나타나는 버튼이나 우클릭 메뉴로 번역 결과를 확인합니다.
@@ -10,7 +10,7 @@ Chrome 내장 번역기, Google Cloud Translation, DeepL, LibreTranslate, OpenAI
 • 팝업 번역기: 텍스트를 직접 입력해 번역하고 결과를 복사합니다.
 
 사용 방법
-설정에서 번역 서비스와 언어를 선택하세요. 외부 번역 서비스는 사용자의 API 키 또는 엔드포인트 설정이 필요할 수 있습니다. Chrome 내장 번역기는 지원되는 환경에서 API 키 없이 사용할 수 있습니다.
+설정에서 AI 프로바이더를 등록하고 모델 목록이나 모델 ID로 번역 모델을 추가하세요. 번역 대상과 언어도 설정에서 선택할 수 있습니다. 외부 번역 서비스는 사용자의 API 키 또는 엔드포인트 설정이 필요할 수 있습니다. Chrome 내장 번역기는 지원되는 환경에서 API 키 없이 사용할 수 있습니다.
 
 입력창 번역은 사용자가 버튼이나 메뉴로 실행할 때만 동작합니다. 입력하거나 포커스하는 것만으로는 번역 요청을 보내지 않습니다. 번역문은 미리보기에서 적용하기 전까지 입력창에 반영되지 않으며, 대기 중 원문이 변경되면 덮어쓰지 않습니다.
 

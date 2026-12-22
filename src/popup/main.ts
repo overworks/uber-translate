@@ -1,9 +1,8 @@
 import { translate } from '../lib/translate-client'
-import { getSettings, saveSettings } from '../lib/settings'
+import { attributionProvider, getSettings, updateSettings, targetLabel, PROVIDER_LABELS } from '../lib/settings'
 import { LANGUAGES } from '../lib/languages'
-import { PROVIDER_LABELS } from '../providers'
 import type { PageMessage } from '../lib/messaging'
-import { addHistory, getHistory, clearHistory, type HistoryEntry } from '../lib/history'
+import { addHistory, historyProvider, getHistory, clearHistory, type HistoryEntry } from '../lib/history'
 import { attributionBadge } from '../lib/attribution'
 
 const $ = <T extends HTMLElement>(id: string) => document.getElementById(id) as T
@@ -27,9 +26,9 @@ for (const lang of LANGUAGES) {
 async function init() {
   const settings = await getSettings()
   targetSel.value = settings.targetLang
-  providerEl.textContent = PROVIDER_LABELS[settings.activeProvider]
+  providerEl.textContent = targetLabel(settings)
   // Google/DeepL 사용 시 결과 인접 어트리뷰션 배지 표시 (provider 요구사항)
-  const badge = attributionBadge(settings.activeProvider, 'color')
+  const badge = attributionBadge(attributionProvider(settings), 'color')
   if (badge) {
     attribution.replaceChildren(badge)
     attribution.classList.remove('hidden')
@@ -74,9 +73,8 @@ hideSelection.addEventListener('change', async () => {
 
 // 대상 언어 변경 시 기본값으로 저장
 targetSel.addEventListener('change', async () => {
-  const settings = await getSettings()
-  settings.targetLang = targetSel.value
-  await saveSettings(settings)
+  const value = targetSel.value
+  await updateSettings((settings) => { settings.targetLang = value })
 })
 
 function showResult(text: string, { isError = false, copyable = false } = {}) {
@@ -116,7 +114,7 @@ $<HTMLButtonElement>('translate').addEventListener('click', async () => {
         sourceLang: settings.sourceLang,
         detectedSource: res.detectedSource,
         target: targetSel.value,
-        provider: settings.activeProvider,
+        ...historyProvider(settings),
       })
     }
   } catch (e) {
@@ -173,7 +171,8 @@ function renderHistory(entries: HistoryEntry[]) {
     const meta = document.createElement('div')
     meta.className = 'hist-meta'
     meta.textContent = `${langLabel(e.detectedSource ?? e.sourceLang)} → ${langLabel(e.target)} · ${
-      PROVIDER_LABELS[e.provider]
+      e.provider === 'ai' ? e.aiModel?.label ?? 'AI 모델'
+        : e.provider === 'llm' ? 'LLM (OpenAI 호환)' : PROVIDER_LABELS[e.provider]
     }`
 
     item.append(dst, src, meta)

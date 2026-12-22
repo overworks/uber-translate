@@ -235,13 +235,12 @@
     <fieldset>
       <legend>기본 번역 설정</legend>
       <div class="field">
-        <label for="provider">활성 서비스</label>
+        <label for="provider">활성 번역 대상</label>
         <select id="provider">
           <option value="builtin">Chrome 내장 번역기 (키 불필요)</option>
           <option value="google">Google 번역</option>
           <option value="deepl">DeepL</option>
           <option value="libretranslate">LibreTranslate</option>
-          <option value="llm">LLM (OpenAI 호환)</option>
         </select>
       </div>
       <div class="field"><label for="sourceLang">출발 언어</label><select id="sourceLang"></select></div>
@@ -282,29 +281,59 @@
       </div>
     </fieldset>
 
-    <fieldset id="llm-config">
-      <legend>LLM (OpenAI 호환)</legend>
+    <fieldset id="ai-management" disabled>
+      <legend>AI 프로바이더</legend>
       <div class="field">
-        <label for="llm-baseUrl">Base URL</label>
-        <input id="llm-baseUrl" type="text" placeholder="https://api.openai.com/v1" />
-        <div class="hint">OpenAI, OpenRouter, Groq, LM Studio(http://localhost:1234/v1), Ollama(http://localhost:11434/v1) 등</div>
+        <label for="ai-provider">등록한 프로바이더</label>
+        <select id="ai-provider"></select>
       </div>
-      <div class="field">
-        <label for="llm-apiKey">API 키</label>
-        <input id="llm-apiKey" type="password" placeholder="sk-... (로컬 서버는 비워도 됨)" />
-      </div>
-      <div class="field">
-        <label for="llm-model">모델</label>
-        <input id="llm-model" type="text" placeholder="gpt-4o-mini" />
-      </div>
-      <div class="field">
-        <label for="llm-prompt">system 프롬프트</label>
-        <textarea id="llm-prompt" placeholder="비워두면 기본 프롬프트 사용"></textarea>
-        <div class="hint">
-          비워두면 기본 번역 프롬프트를 사용합니다. <code>{{target}}</code>·<code>{{source}}</code>는
-          번역 시 대상/출발 언어 코드로 치환됩니다.
+      <form id="ai-provider-form">
+        <div class="field">
+          <label for="ai-driver">드라이버</label>
+          <select id="ai-driver"></select>
         </div>
+        <div class="field">
+          <label for="ai-name">프로바이더 이름</label>
+          <input id="ai-name" type="text" />
+        </div>
+        <div class="field" id="ai-url-field">
+          <label for="ai-url">Base URL</label>
+          <input id="ai-url" type="url" />
+        </div>
+        <div class="field">
+          <label for="ai-key">API 키</label>
+          <input id="ai-key" type="password" autocomplete="off" />
+        </div>
+        <button type="submit">프로바이더 저장</button>
+        <button id="ai-remove-provider" type="button" class="secondary">프로바이더 삭제</button>
+      </form>
+
+      <div id="ai-models" class="hidden">
+        <div class="field">
+          <label for="ai-model">등록한 모델</label>
+          <select id="ai-model"></select>
+        </div>
+        <form id="ai-model-form">
+          <button id="ai-list" type="button" class="secondary">모델 목록 불러오기</button>
+          <div id="ai-catalog-field" class="field hidden">
+            <label for="ai-catalog">목록에서 선택</label>
+            <select id="ai-catalog"></select>
+          </div>
+          <div class="field">
+            <label for="ai-model-id">모델 ID</label>
+            <input id="ai-model-id" type="text" required />
+            <div id="ai-model-info" class="hint"></div>
+          </div>
+          <div class="field">
+            <label for="ai-prompt">시스템 프롬프트</label>
+            <textarea id="ai-prompt" placeholder="비워두면 기본 번역 프롬프트 사용"></textarea>
+            <div class="hint"><code>{{target}}</code>·<code>{{source}}</code>에 대상·출발 언어 코드를 넣습니다.</div>
+          </div>
+          <button id="ai-save-model" type="submit">모델 추가</button>
+          <button id="ai-remove-model" type="button" class="secondary">모델 삭제</button>
+        </form>
       </div>
+      <p id="ai-status" role="status" aria-live="polite"></p>
     </fieldset>
 
     <div id="google-legal" class="attribution-note hidden">

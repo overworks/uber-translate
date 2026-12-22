@@ -1,4 +1,4 @@
-import type { Settings } from '../lib/settings'
+import type { ProviderId, Settings } from '../lib/settings'
 
 export interface TranslateRequest {
   /** 번역할 텍스트 배열 (배치). 단일 번역도 길이 1 배열로 전달 */
@@ -17,7 +17,7 @@ export interface TranslateResult {
 }
 
 export interface TranslationProvider {
-  id: Settings['activeProvider']
+  id: ProviderId
   /**
    * true면 window 컨텍스트(content/popup)에서 직접 실행해야 한다.
    * Chrome 내장 Translator는 service worker에서 사용 불가하므로 true.

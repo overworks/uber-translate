@@ -68,7 +68,7 @@ export function needsAttribution(provider: string): boolean {
 
 /** provider에 맞는 링크된 어트리뷰션 배지. 요구하지 않으면 null. */
 export function attributionBadge(
-  provider: string,
+  provider: string | undefined,
   variant: 'color' | 'white' = 'color',
 ): HTMLAnchorElement | null {
   if (provider === 'google') return googleBadge(variant)

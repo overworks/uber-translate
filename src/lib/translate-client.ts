@@ -1,6 +1,6 @@
-import { getProvider } from '../providers'
+import { builtinProvider } from '../providers/builtin'
 import type { TranslateRequest, TranslateResult } from '../providers/types'
-import type { TranslateResponse } from './messaging'
+import type { TranslateMessage, TranslateResponse } from './messaging'
 import { getSettings, type Settings } from './settings'
 
 /**
@@ -13,13 +13,13 @@ export async function translate(
   settings?: Settings,
 ): Promise<TranslateResult> {
   const s = settings ?? (await getSettings())
-  const provider = getProvider(s.activeProvider)
-
-  if (provider.runsInPage) {
-    return provider.translate(req, s)
+  if (s.activeTarget.type === 'service' && s.activeTarget.id === 'builtin') {
+    return builtinProvider.translate(req, s)
   }
 
-  const res = (await chrome.runtime.sendMessage({ type: 'translate', req })) as TranslateResponse
+  const res = (await chrome.runtime.sendMessage({
+    type: 'translate', req, target: s.activeTarget,
+  } satisfies TranslateMessage)) as TranslateResponse
   if (!res) throw new Error('background로부터 응답이 없습니다.')
   if (res.error) throw new Error(res.error)
   if (!res.result) throw new Error('번역 결과가 비어 있습니다.')

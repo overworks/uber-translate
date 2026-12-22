@@ -8,13 +8,25 @@
 - **Google 번역** — Cloud Translation v2 (API 키)
 - **DeepL** — 무료(`:fx`)/Pro 자동 판별
 - **LibreTranslate** — 오픈소스 self-host/공개 인스턴스 (인스턴스 URL + 선택 API 키)
-- **LLM (OpenAI 호환)** — `baseUrl`/`apiKey`/`model`만 넣으면 OpenAI, OpenRouter,
-  Groq, DeepSeek, LM Studio, Ollama(`/v1`), vLLM 등 어떤 호환 엔드포인트든 사용.
-  설정에서 system 프롬프트를 직접 지정할 수 있고(비우면 기본값), `{{target}}`·`{{source}}`가
-  번역 시 대상/출발 언어 코드로 치환됩니다.
-  - **Ollama 로컬 사용 시 주의**: Ollama는 기본적으로 `127.0.0.1`/`0.0.0.0` 외의 origin을
-    차단하므로, 확장에서 호출하면 **403**이 납니다. `OLLAMA_ORIGINS=chrome-extension://*`로
-    Ollama를 실행(또는 systemd `Environment=`에 추가 후 재시작)하면 해결됩니다.
+- **AI 모델** — OpenAI, Anthropic, Gemini, Ollama 네이티브 드라이버와 OpenAI 호환 서버를 지원합니다.
+
+## AI 프로바이더 설정
+
+1. **설정 → 번역 서비스 및 언어 → AI 프로바이더**에서 드라이버를 고르고 연결 정보를 저장합니다.
+   OpenAI·Anthropic·Gemini는 각 서비스의 API 키를, Ollama·OpenAI 호환은 Base URL과 필요한 경우 API 키를 입력합니다.
+2. **모델 목록 불러오기**에서 모델을 고르거나 모델 ID를 직접 입력하고 **모델 추가**를 누릅니다.
+   선택한 모델의 시스템 프롬프트에서 `{{target}}`과 `{{source}}`는 언어 코드로 치환됩니다.
+3. **활성 번역 대상**에서 등록한 모델을 고른 뒤 **설정 저장**을 누릅니다.
+   **연결 테스트**는 모델 목록을 조회하며, **번역 테스트**는 선택한 모델로 샘플을 번역합니다.
+
+기존 LLM 설정은 OpenAI 호환 프로바이더와 그 하위 모델로 자동 이관됩니다.
+Ollama 네이티브 드라이버의 기본 URL은 `http://localhost:11434`입니다. OpenAI 호환 드라이버에는 서비스를
+제공하는 버전 경로까지 입력하세요. 예를 들어 LM Studio에는 `http://localhost:1234/v1`을 사용합니다.
+Ollama가 확장 프로그램 요청에 403을 반환하면 `OLLAMA_ORIGINS=chrome-extension://*`로 Ollama를 실행하세요.
+
+[Models.dev](https://models.dev/)의 SDK를 버전 고정해 번역 후보 필터에 필요한 메타데이터를 빌드에 포함합니다.
+SDK 버전을 갱신하고 다시 빌드하면 포함된 데이터가 갱신됩니다. 모델 목록의 실제 사용 가능 여부는 등록한
+프로바이더가 결정합니다.
 
 ## 번역 방식
 
@@ -84,12 +96,12 @@ Cloud Translation **v2**(API 키)만 사용합니다. 만료되는 토큰도, OA
 - **DeepL** — [Pro License §8.3.3](https://www.deepl.com/en/pro-license)에 따라
   수정 없이 노출되는 번역물에 **브랜드명(도메인 포함)** 을 표기. 공식 워드마크로
   "powered by DeepL" 배지(→ `deepl.com`)를 Google과 동일한 형식으로 표시.
-- **LLM(OpenAI 호환)·LibreTranslate·Chrome 내장** — 소비자 측 어트리뷰션 의무가
+- **AI 모델·LibreTranslate·Chrome 내장** — 소비자 측 어트리뷰션 의무가
   없어 별도 표기하지 않습니다.
 
 ## 아키텍처
 
-- 네트워크 provider(Google/DeepL/LLM)는 **background service worker**에서 실행해 CORS 회피
+- 네트워크 provider(Google/DeepL/LibreTranslate/AI 모델)는 **background service worker**에서 실행해 CORS 회피
 - Chrome 내장 Translator는 window 컨텍스트가 필요하므로 **content script/popup**에서 직접 실행
 - 새 번역 서비스 추가는 `src/providers/`에 `TranslationProvider` 구현 파일 하나 추가 → `index.ts` 등록
 
@@ -99,8 +111,8 @@ Cloud Translation **v2**(API 키)만 사용합니다. 만료되는 토큰도, OA
 src/
   background/   # 메시지 라우터 → 네트워크 provider
   content/      # 선택 번역 · 전체 페이지 번역
-  providers/    # google · deepl · llm · builtin (+ 레지스트리)
+  providers/    # 번역 서비스 · AI 모델 조회 및 번역
   popup/        # 미니 번역기 + 페이지 제어
-  options/      # provider 선택 · 키 · 언어 설정
+  options/      # 프로바이더 등록 · 모델 선택 · 언어 설정
   lib/          # settings · languages · messaging · translate-client
 ```

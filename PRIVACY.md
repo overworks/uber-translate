@@ -24,7 +24,7 @@ API 키를 포함한 위 정보는 확장을 삭제하면 함께 제거됩니다
 
 번역을 실행하면, 번역할 텍스트가 **사용자가 선택한 번역 서비스로만** 전송됩니다. 본 확장은 여러 서비스 중 하나를 사용자가 고르는 구조이며, 선택하지 않은 서비스로는 어떤 데이터도 전송되지 않습니다.
 
-외부 서비스 요청에는 필요한 인증 정보(API 키 등), 출발·대상 언어가 포함될 수 있습니다. LLM을 선택한 경우 모델명과 번역 프롬프트도 설정한 엔드포인트로 전송됩니다. 설정의 연결 테스트는 서비스에 따라 언어 목록·사용량·모델 목록을 조회하며, 번역 테스트 또는 연결 테스트 대체 번역은 샘플 텍스트를 전송합니다. 인증이 필요한 요청에는 해당 서비스의 API 키가 사용됩니다.
+외부 서비스 요청에는 필요한 인증 정보(API 키 등), 출발·대상 언어가 포함될 수 있습니다. LLM을 선택한 경우 모델명과 번역 프롬프트도 설정한 엔드포인트로 전송됩니다. 설정의 연결 테스트는 서비스에 따라 언어 목록·사용량·모델 목록을 조회하며, 번역 테스트 또는 연결 테스트 대체 번역은 샘플 텍스트를 전송합니다. 인증이 필요한 요청에는 해당 서비스의 API 키가 사용됩니다. 모델 선택에 참고하는 Models.dev 메타데이터는 확장에 포함되어 로컬에서 읽습니다.
 
 입력창 번역은 사용자가 버튼이나 메뉴로 실행한 경우에만 입력창 전체 텍스트를 번역합니다. 입력하거나 포커스하는 것만으로는 전송하지 않습니다. 미리보기와 되돌리기용 원문은 일시적으로 메모리에 보관하며 번역 이력에는 추가하지 않습니다.
 
@@ -33,7 +33,10 @@ API 키를 포함한 위 정보는 확장을 삭제하면 함께 제거됩니다
 | Chrome 내장 번역기 | 기기 내(온디바이스) 처리 — 외부 전송 없음 |
 | DeepL | `api.deepl.com` / `api-free.deepl.com` |
 | LibreTranslate | 사용자가 입력한 인스턴스 URL |
-| LLM (OpenAI 호환) | 사용자가 입력한 엔드포인트 URL (OpenAI, OpenRouter, 로컬 서버 등) |
+| OpenAI | `api.openai.com` |
+| Anthropic | `api.anthropic.com` |
+| Gemini | `generativelanguage.googleapis.com` |
+| Ollama·OpenAI 호환 | 사용자 지정 엔드포인트 (Ollama 기본값 `http://localhost:11434`) |
 | Google 번역 | `translation.googleapis.com` |
 
 전송된 정보에 대한 각 서비스의 처리 방침은 해당 서비스의 개인정보 처리방침을 따릅니다. 개발자는 해당 정보를 별도 서버에 보관하지 않습니다. 브라우저 내 번역 이력 저장은 위 1절과 같습니다.
@@ -43,7 +46,7 @@ API 키를 포함한 위 정보는 확장을 삭제하면 함께 제거됩니다
 - **storage** — 위 설정·이력을 로컬에 저장
 - **contextMenus** — 우클릭 메뉴로 번역 실행
 - **콘텐츠 스크립트(모든 사이트)** — 선택 텍스트·전체 페이지·사용자가 요청한 입력창의 글을 번역하고 결과를 표시·적용
-- **호스트 권한(선택적 포함)** — 번역 서비스에 요청을 보내는 데 사용합니다. Google·DeepL의 고정 엔드포인트는 사전에 선언하며, LLM·LibreTranslate의 사용자 지정 엔드포인트는 설정 저장·테스트 시 해당 호스트 권한을 요청합니다.
+- **호스트 권한(선택적 포함)** — 번역 서비스에 요청을 보내는 데 사용합니다. Google·DeepL 엔드포인트는 사전에 선언합니다. AI 프로바이더와 LibreTranslate의 호스트 권한은 활성 대상 저장, 모델 목록 조회 또는 테스트 시 요청합니다.
 
 ### 4. 수집하지 않는 것
 
@@ -74,7 +77,7 @@ The site exclusion list stores only hostnames you specify; the Extension does no
 
 When you translate, the text is sent **only to the translation service you selected**. No data is sent to any service you did not choose.
 
-External service requests may include required authentication information (such as API keys) and source/target languages. When using an LLM, the model name and translation prompt are also sent to your configured endpoint. Connection tests in settings may query supported languages, usage, or available models. Translation tests, and fallback translations for connection tests, send sample text. Requests requiring authentication use that service's API key.
+External service requests may include required authentication information (such as API keys) and source/target languages. When using an LLM, the model name and translation prompt are also sent to your configured endpoint. Connection tests in settings may query supported languages, usage, or available models. Translation tests, and fallback translations for connection tests, send sample text. Requests requiring authentication use that service's API key. The extension reads bundled Models.dev metadata locally when displaying model choices.
 
 Writing translation sends the entire editor text only when you explicitly use its button or menu. Typing or focusing an editor does not send text. Previews and originals used for undo are held temporarily in memory and are not added to translation history.
 
@@ -83,7 +86,10 @@ Writing translation sends the entire editor text only when you explicitly use it
 | Chrome built-in translator | On-device — no external transmission |
 | DeepL | `api.deepl.com` / `api-free.deepl.com` |
 | LibreTranslate | The instance URL you entered |
-| LLM (OpenAI-compatible) | The endpoint URL you entered |
+| OpenAI | `api.openai.com` |
+| Anthropic | `api.anthropic.com` |
+| Gemini | `generativelanguage.googleapis.com` |
+| Ollama and OpenAI-compatible services | The configured endpoint (Ollama defaults to `http://localhost:11434`) |
 | Google Translate | `translation.googleapis.com` |
 
 Information sent to a service is governed by that service's own privacy policy. The developer does not retain it on a separate server. Local translation history is described in section 1.
@@ -93,7 +99,7 @@ Information sent to a service is governed by that service's own privacy policy. 
 - **storage** — persist the settings/history above locally
 - **contextMenus** — trigger translation from the right-click menu
 - **content script (all sites)** — translate selections, pages, or editor text requested by the user, and display or apply results
-- **host permissions (including optional permissions)** — allow requests to translation services. Fixed Google and DeepL endpoints are declared in advance. Permission for custom LLM and LibreTranslate endpoints is requested when saving or testing settings.
+- **host permissions (including optional permissions)** — allow requests to translation services. Google and DeepL endpoints are declared in advance. The extension requests permission for AI provider and LibreTranslate endpoints when saving the active target, loading models, or testing settings.
 
 ### 4. What we do not do
 

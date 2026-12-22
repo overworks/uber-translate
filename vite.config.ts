@@ -1,9 +1,10 @@
 import { defineConfig } from 'vite'
 import { crx } from '@crxjs/vite-plugin'
 import manifest from './manifest.config'
+import { modelMetadata } from './scripts/model-metadata'
 
 export default defineConfig({
-  plugins: [crx({ manifest })],
+  plugins: [crx({ manifest }), modelMetadata()],
   server: {
     port: 5173,
     strictPort: true,

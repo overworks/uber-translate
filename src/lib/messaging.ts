@@ -1,9 +1,11 @@
+import type { TranslationTarget } from './settings'
 import type { TranslateRequest, TranslateResult } from '../providers/types'
 
 /** popup/content → background: 번역 요청 (네트워크 provider 위임) */
 export interface TranslateMessage {
   type: 'translate'
   req: TranslateRequest
+  target?: TranslationTarget
 }
 export interface TranslateResponse {
   result?: TranslateResult
